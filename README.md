@@ -65,6 +65,10 @@ node test-plugin.mjs
 
 完整迭代与排障记录见 [CHANGELOG.md](CHANGELOG.md)。
 
+## Contributors
+
+参与本插件开发的 AI 模型见 [CONTRIBUTORS.md](CONTRIBUTORS.md)。
+
 ## 许可
 
 MIT
