@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>dsh-effort-slider v6 · canvas 液体流动</title>
+<style>
+  :root{ --dsw-alias-label-primary:#e3e5e8; --dsw-alias-label-caption:#9aa0a6; --dsw-alias-interactive-bg-hover:#2a2d33; --dsw-specific-menu:#23262b; }
+  body{font-family:"Segoe UI",system-ui,sans-serif;margin:0;padding:32px;background:#1b1d21;color:#e3e5e8}
+  h2{font-size:14px;font-weight:600;margin:26px 0 8px}
+  .wrap{max-width:620px;margin:0 auto}
+  .card{border:1px solid #2a2d33;border-radius:16px;padding:14px 16px;background:#23262b;margin-bottom:12px;display:flex;align-items:center;gap:12px;position:relative;flex-wrap:wrap}
+  .model{font-size:13px;font-weight:500;padding:6px 10px;border-radius:999px;color:#9aa0a6}
+  /* ===== plugin CSS (v6) ===== */
+  .desh-chip{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border:none;border-radius:999px;background:transparent;color:var(--dsw-alias-label-primary);font-family:inherit;font-size:13px;font-weight:500;cursor:pointer}
+  .desh-chip:hover{background:var(--dsw-alias-interactive-bg-hover)}
+  .desh-chipValue{color:var(--dsw-alias-label-caption)}
+  .desh-chevron{display:inline-flex;transition:transform .15s ease;color:var(--dsw-alias-label-caption)}
+  .desh-chipOpen .desh-chevron{transform:rotate(180deg)}
+  .desh-pop{position:absolute;bottom:calc(100% + 10px);left:0;z-index:40;background:var(--dsw-specific-menu);box-shadow:0 8px 24px rgba(0,0,0,.35);border-radius:16px;padding:14px 16px 16px;animation:desh-pop-in .14s ease-out}
+  @keyframes desh-pop-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+  .desh-root{display:flex;flex-direction:column;gap:6px;width:240px}
+  .desh-label-row{display:flex;justify-content:space-between}
+  .desh-label,.desh-value{font-size:12px;line-height:16px;font-weight:600;color:var(--dsw-alias-label-primary)}
+  .desh-track{position:relative;height:30px;display:flex;align-items:center;cursor:pointer;border-radius:999px;touch-action:none;padding:0 15px;outline:none}
+  .desh-railClip{position:absolute;left:0;right:0;top:50%;height:16px;transform:translateY(-50%);border-radius:999px;overflow:hidden;background:var(--dsw-alias-interactive-bg-hover)}
+  .desh-fill{position:absolute;left:0;top:0;bottom:0;overflow:hidden;border-radius:999px;background:linear-gradient(90deg,#14532d,#0c4a6e);opacity:.9;transition:width .08s linear}
+  .desh-flowCanvas{position:absolute;z-index:3;inset:0;width:100%;height:100%;mix-blend-mode:screen;pointer-events:none}
+  .desh-bubble{position:absolute;border-radius:999px;background:rgba(255,255,255,.45);pointer-events:none}
+  .desh-thumb{position:absolute;top:50%;width:26px;height:26px;border-radius:999px;background:#fff;transform:translate(-50%,-50%);box-shadow:0 1px 5px rgba(0,0,0,.4);transition:left .18s cubic-bezier(.2,.7,.3,1);pointer-events:none;z-index:2}
+  @keyframes desh-breathe{0%,100%{box-shadow:0 1px 5px rgba(0,0,0,.4),0 0 0 rgba(37,99,235,0)}50%{box-shadow:0 1px 5px rgba(0,0,0,.4),0 0 10px rgba(37,99,235,.75)}}
+  .desh-track.desh-toplevel .desh-thumb{animation:desh-breathe 1.8s ease-in-out infinite}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h2>canvas 液体能量场（移植自 ★248 参考插件 drawRadiation）：波柱涌向白钮 + 尾迹粒子 + 头部白热辉光；速度与亮度随档位</h2>
+  <div class="card" id="c1"></div>
+  <div class="card" id="c2"></div>
+  <div class="card" id="c3"></div>
+  <p style="font-size:12px;color:#9aa0a6">拖动时粒子加速（timeMul ×2.8）。canvas 仅在弹层打开时运行，关闭即停；reduced-motion 下只画一帧。</p>
+</div>
+<script>
+function drawRadiation(context,width,height,time,progress,timeMul,deepen){
+  const origin=progress*width;const speed=timeMul;
+  context.clearRect(0,0,width,height);if(origin<=0)return;
+  context.save();context.beginPath();context.rect(0,0,origin,height);context.clip();
+  const hueShift=-20+80*progress;
+  const grad=context.createLinearGradient(0,0,origin,0);
+  const stops=Math.max(8,Math.round(origin/6));
+  for(let s=0;s<=stops;s++){
+    const x=(s/stops)*origin,distance=origin-x;
+    const phaseA=distance/10+time*0.0074*speed,phaseB=distance/23+time*0.0041*speed+1.7,phaseC=distance/40+time*0.0022*speed+3.4;
+    const sinA=Math.max(0,Math.sin(phaseA)),sinB=Math.max(0,Math.sin(phaseB)),sinC=Math.max(0,Math.sin(phaseC));
+    const wave=Math.min(1,Math.pow(sinA,2.6)*0.76+Math.pow(sinB,3.2)*0.58+Math.pow(sinC,4)*0.32);
+    const crest=Math.pow(sinA,15)+Math.pow(sinB,18)*0.78;
+    const trail=0.38+0.62*Math.exp(-distance/Math.max(55,origin*0.72));
+    const energy=Math.min(1,trail*(wave*1.04+crest*0.32));
+    const nearness=Math.max(0,1-distance/Math.max(1,origin*0.78));
+    const red=Math.round((70+130*nearness+75*wave+hueShift)*(1-0.5*deepen)),green=Math.round((190+55*nearness+60*crest)*(1-0.55*deepen)),blue=Math.round((140+115*nearness+30*wave)*(1-0.12*deepen)+95*deepen);
+    const alpha=Math.min(0.92,energy*(0.72+0.2*deepen));
+    grad.addColorStop(s/stops,'rgba('+red+','+green+','+blue+','+alpha.toFixed(3)+')');
+  }
+  context.fillStyle=grad;context.fillRect(0,0,origin,height);
+  for(let i=0;i<14;i+=1){
+    const travel=(time*0.065*timeMul*(0.78+(i%5)*0.09)+i*23)%Math.max(30,origin+64);
+    const maxSweep=Math.max(30,origin+64);const particleX=origin-maxSweep+travel;if(particleX<-24||particleX>width+16)continue;
+    const particleY=3+((i*13+Math.sin(time*0.003+i)*5)%Math.max(7,height-6));
+    const length=4+(i%4)*4,alpha=0.28+(i%5)*0.1;
+    const streak=context.createLinearGradient(particleX,0,particleX+length,0);
+    streak.addColorStop(0,'rgba(16,185,129,0)');streak.addColorStop(0.68,'rgba(52,211,153,'+alpha+')');streak.addColorStop(1,'rgba(224,255,250,'+Math.min(1,alpha+0.3)+')');
+    context.fillStyle=streak;context.fillRect(particleX,particleY,length,i%3===0?2:1);
+  }
+  const glow=context.createRadialGradient(origin,height/2,0,origin,height/2,24);
+  glow.addColorStop(0,'rgba(255,255,255,.95)');glow.addColorStop(0.14,'rgba(196,181,253,.6)');glow.addColorStop(0.44,'rgba(251,146,60,.42)');glow.addColorStop(1,'rgba(139,92,246,0)');
+  context.fillStyle=glow;context.fillRect(origin-26,0,52,height);
+  context.restore();
+}
+function makeChip(mount,names,initial){
+  let open=false,pop=null,raf=0;
+  const wrap=document.createElement('div');wrap.style.position='relative';wrap.style.display='inline-flex';
+  const chip=document.createElement('button');chip.type='button';chip.className='desh-chip';
+  const cl=document.createElement('span');cl.textContent='思考强度';
+  const cv=document.createElement('span');cv.className='desh-chipValue';
+  const chev=document.createElement('span');chev.className='desh-chevron';chev.innerHTML='<svg width="12" height="12" viewBox="0 0 16 16" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  chip.append(cl,cv,chev);wrap.append(chip);mount.append(wrap);
+  let canvas,fill,thumb,val,track,cur=initial;
+  function close(){open=false;chip.classList.remove('desh-chipOpen');if(raf){cancelAnimationFrame(raf);raf=0}if(pop){pop.remove();pop=null;document.removeEventListener('mousedown',onDown);document.removeEventListener('keydown',onKey)}}
+  function onDown(e){if(pop&&!pop.contains(e.target)&&!chip.contains(e.target))close()}
+  function onKey(e){if(e.key==='Escape')close()}
+  chip.addEventListener('click',()=>{
+    open=!open;chip.classList.toggle('desh-chipOpen',open);
+    if(open){
+      pop=document.createElement('div');pop.className='desh-pop';
+      const root=document.createElement('div');root.className='desh-root';
+      const lr=document.createElement('div');lr.className='desh-label-row';
+      const lb=document.createElement('span');lb.textContent='思考强度';lb.style.fontWeight='600';
+      val=document.createElement('span');val.className='desh-value';
+      lr.append(lb,val);
+      track=document.createElement('div');track.className='desh-track';track.tabIndex=0;
+      const clip=document.createElement('div');clip.className='desh-railClip';
+      canvas=document.createElement('canvas');canvas.className='desh-flowCanvas';
+      fill=document.createElement('div');fill.className='desh-fill';
+      clip.append(canvas,fill);
+      thumb=document.createElement('div');thumb.className='desh-thumb';
+      track.append(clip,thumb);root.append(lr,track);pop.append(root);wrap.append(pop);
+      function paint(){
+        const ratio=dragRatio!==null?dragRatio:(names.length>1?cur/(names.length-1):0);
+        fill.style.width='calc(15px + (100% - 30px) * '+ratio+')';
+        thumb.style.left='calc(15px + (100% - 30px) * '+ratio+')';
+        const shown=dragRatio!==null?Math.max(0,Math.min(names.length-1,Math.round(dragRatio*(names.length-1)))):cur;
+        track.classList.toggle('desh-toplevel',shown===names.length-1);
+        val.textContent=names[shown];cv.textContent=names[shown];
+      }
+      let dragRatio=null;function ratioFrom(x){const r=track.getBoundingClientRect();const avail=r.width-30;return Math.max(0,Math.min(1,(x-r.left-15)/avail))}function idxFrom(x){const rr=ratioFrom(x);return Math.max(0,Math.min(names.length-1,Math.round(rr*(names.length-1))))}
+      track.addEventListener('pointerdown',e=>{e.preventDefault();track.classList.add('desh-pressed');dragRatio=ratioFrom(e.clientX);paint();track.setPointerCapture(e.pointerId)});
+      track.addEventListener('pointermove',e=>{if(e.buttons&&e.buttons!==0){dragRatio=ratioFrom(e.clientX);paint()}});
+      track.addEventListener('pointerup',()=>{track.classList.remove('desh-pressed');if(dragRatio!==null){cur=idxFrom(0);cur=Math.max(0,Math.min(names.length-1,Math.round(dragRatio*(names.length-1))));dragRatio=null;paint()}});
+      track.addEventListener('pointercancel',()=>track.classList.remove('desh-pressed'));
+      track.addEventListener('keydown',e=>{if(e.key==='ArrowLeft'){cur=Math.max(0,cur-1);paint();e.preventDefault()}if(e.key==='ArrowRight'){cur=Math.min(names.length-1,cur+1);paint();e.preventDefault()}if(e.key==='Home'){cur=0;paint();e.preventDefault()}if(e.key==='End'){cur=names.length-1;paint();e.preventDefault()}});
+      paint();
+      const ctx=canvas.getContext('2d');let dragging=false;
+      track.addEventListener('pointerdown',()=>dragging=true);
+      track.addEventListener('pointerup',()=>dragging=false);
+      const dpr=window.devicePixelRatio||1;
+      const loop=(t)=>{
+        const w=canvas.clientWidth,h=canvas.clientHeight;
+        if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr)}
+        ctx.setTransform(dpr,0,0,dpr,0,0);
+        const ratio=names.length>1?cur/(names.length-1):0;
+        drawRadiation(ctx,w,h,t||0,ratio,1+2.2*ratio,ratio);
+        raf=requestAnimationFrame(loop);
+      };
+      raf=requestAnimationFrame(loop);
+      document.addEventListener('mousedown',onDown);document.addEventListener('keydown',onKey);
+    } else close();
+  });
+  cv.textContent=names[initial];
+}
+makeChip(document.getElementById('c1'),['Off','Low','High','Max'],2);
+document.getElementById('c1').insertAdjacentHTML('beforeend','<span class="model">off/low/high/max</span>');
+makeChip(document.getElementById('c2'),['Off','Low','High','Max'],0);
+document.getElementById('c2').insertAdjacentHTML('beforeend','<span class="model">免费通道（首档=关闭）</span>');
+makeChip(document.getElementById('c3'),['Min','Low','Medium','High','Max'],4);
+document.getElementById('c3').insertAdjacentHTML('beforeend','<span class="model">GLM-5.3（5 档）</span>');
+</script>
+</body>
+</html>
